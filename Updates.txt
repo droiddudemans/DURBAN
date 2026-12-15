@@ -1,0 +1,13 @@
+2026/12/15:
+-Finally completed the gas heat equation and solver for gas temperature in x,y.
+-Linked solution of gas temperature to the solver for plate temperature.
+-Plate solver can now run to model temperature of plates along the flow direction x.
+-Busy re-working the tests for the water-vapour concentration. Next update the tests
+will likely be ready and they will be run as well as some starting work on water-mass
+capture rate calculation based on the diffusion equation for the water vapour. I hope
+that we can just use our existing water vapour concentration directly to calculate
+the mass capture rate for a fixed time (fixed T_p(x)). Then we can integrate all rates
+over time (which also means as T_p(x) evolves with time) and calculate the total
+mass of water a channel captures. We will have to address the fact that a plate should
+actually have twice as much heat contribution from gas, due to parallel plate stacking
+in the design, later.

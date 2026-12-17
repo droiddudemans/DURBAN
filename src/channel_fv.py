@@ -43,6 +43,7 @@ OUTPUT
 """
 
 import math
+from matplotlib import pyplot as plot
 import numpy as np
 
 from scipy.sparse import coo_matrix
@@ -275,6 +276,7 @@ def solve(
     # Reshape back into (x-index, y-index).
     C = c_vector.reshape(Nx, ny)
 
+
     # ------------------------------------------------------------
     # Post-processing and conservation.
     # ------------------------------------------------------------
@@ -284,7 +286,7 @@ def solve(
     # Advective concentration supply relative to the wall concentration.
     c_j = Pe_b * U * dy
 
-    adv_supply = c_j.sum() * delta_C #Basically integrating the concentration supply rate over y for this x. Where x dependence is in delta_C.
+    adv_supply = 2 * c_j.sum() * delta_C #Basically integrating the concentration supply rate over y for this x. Where x dependence is in delta_C.
     #In short the advective supply is different for each x-level (slice) and this vector contains that supply for each x-level.
 
     # Diffusive supply through the far inlet.
@@ -298,19 +300,21 @@ def solve(
 
     # Advective concentration leaving the outlet, relative to C_wall.
     # Rate of concentration leaving the channel via advection relative to C_wall
-    adv_out = np.sum(
+    adv_out = 2 * np.sum(
         c_j * (C[-1, :] - C_wall[-1])
     )
 
     # Concentration captured by the plate walls. [capture_x] = concentration
     #n_up: because we only want the plated section to contribute of course
     #Again multiply by 2 because of symmetry
-    capture_x = (
+    #Multiply by 2 again because the cell is a distance dY = delta(eta)b/2 away from the wall
+    capture_x = 2 * (
         2.0 * dx / dy
         * (C[n_up:, -1] - C_wall)
     )
 
-    #This is the integral of the rate of capture of concentration over x for concentrations right next to the plate.
+    #This is the integral of the rate of capture of concentration over X = bx for concentrations right next to the plate.
+    #(b cancels out so it wasn't included in capture_x).
     capture = np.sum(capture_x)
 
     # Bulk-average outlet concentration. A useful metric maybe?
@@ -359,6 +363,21 @@ def solve(
         "A": A,
         "b": rhs,
     }
+
+def get_capture_rate(C, b, dy, n_up, D, T_wall):
+    "Determines the capture rate along x(flow) and returns it as an array of capture rates."
+    dy_phys = b * dy
+
+    C_near = C[n_up:, -1]
+
+    C_wall = get_c_sat_arr(T_wall = T_wall)
+
+    j_dep = (
+        2.0 * D / dy_phys
+        * (C_near - C_wall)
+    )
+
+    return j_dep
 
 
 def graetz_one_mode(Pe_b, L_over_b):
@@ -449,7 +468,7 @@ if __name__ == "__main__":
     print("\n########################################")
     print("Testing trivial case.")
     print("########################################")
-    Pe = (1 * 0.05) / D_h2o_co2(273, 101325) # u = 1 m/s and L = 5 cm
+    Pe = (1 * 0.05) / D_h2o_co2(200, 750) # u = 1 m/s and L = 5 cm
 
     r = solve(
         Pe_b = Pe,
@@ -470,9 +489,8 @@ if __name__ == "__main__":
 
     L_o_b = 8
 
-    print(Pe)
     r = solve(
-        Pe_b = 15,
+        Pe_b = Pe,
         L_over_b = L_o_b,
         C_in = 1.0,
         C_wall = 0.0,
@@ -482,4 +500,165 @@ if __name__ == "__main__":
     print(f"The maximum residual in concentration : {r['residual']:.2e}")
 
     print(f"The fraction captured eta_m = {r['eta_m_capture']:.4f}")
-    print(f"The one-mode Graetz solution gives eta_m = {graetz_one_mode(15, L_o_b)}")
+    print(f"The one-mode Graetz solution gives eta_m = {graetz_one_mode(Pe, L_o_b)}")
+
+    print("\n#####################################################")
+    print("Testing convergence")
+    print("#####################################################")
+
+    print("Testing whether eta_m converges as the grid is refined for:")
+    print("a) 3 upstream gaps")
+    print("b) No upstream gaps\n")
+
+    for nx, ny in [
+        (100, 20),
+        (200, 40),
+        (400, 80),
+    ]:
+        a = solve(
+            Pe_b = 15,
+            L_over_b = 8,
+            up_over_b = 3.0,
+            nx = nx,
+            ny = ny,
+            C_in = 1.0,
+            C_wall = 0.0
+        )
+
+        b = solve(
+            Pe_b = 15,
+            L_over_b = 8,
+            up_over_b = 0.0,
+            nx = nx,
+            ny = ny,
+            C_in = 1.0,
+            C_wall = 0.0
+        )
+
+        print(f"Grid of size ({nx:d}, {ny:d})")
+        print(f"a) eta_m = {a['eta_m_capture']:.4f}")
+        print(f"b) eta_m = {b['eta_m_capture']:.4f}")
+
+    print("\n##Eta_m under different Peclet numbers and upstream length effect##")
+    UL = [0, 1, 3, 6]
+
+    print (f"{'Pe':<5} | {'up = 0':<7} | {'up = 1':<7} | {'up = 3':<7} | {'up = 6':<7} | {'up = 12':<7} | up=auto | diffusive/advective inlet (auto)")
+    for Pe in (0.5, 1.0, 3.0, 15.0):
+        results = [
+            solve(
+                Pe,
+                8,
+                up,
+                C_in = 1.0,
+                C_wall = 0.0
+            ) for up in (0.0, 1.0, 3.0, 6.0, 12, None)
+        ]
+
+        values = " | ".join(
+            f"{x['eta_m_capture']:<7.3f}"
+            for x in results
+        )
+
+        print(f"{Pe:<5.1f} | {values} | "
+              f"{results[-1]['diff_in_over_adv_in']:.2e}")
+
+
+    print("\n################################################################################")
+    print("Plotting the Concentration along the channel for a laminar-like Peclet number ")
+    print("and non-uniform wall temperatures following a linear increase along the channel")
+    print("################################################################################")
+
+    L = 0.1 # 10 cm
+    W = 7 # 7 meters
+    b = 0.008 # 8 mm
+    nx = 400
+    ny = 80
+
+    P = 750 # Pa
+    u_bar = 4 # m/s
+    C_in = 2.44 * pow(10, -7) # kg / m^3
+    x_space = np.linspace(0, L, nx)
+    T_wall = x_space * (184 - 178) / L + np.full_like(x_space, 178) #Linear temperature profile from 178 K to 184 K
+
+    r = solve(
+        Pe_b = u_bar * b / D_h2o_co2(200, 750),
+        L_over_b = 2 * L / b,
+        up_over_b = 3,
+        nx = 400,
+        ny = 80,
+        C_in = C_in,
+        wall_temperatures = T_wall
+    )
+
+    C = r['C']
+    dX = (2 * L / b) / nx
+    dx = L / nx
+    n_up = int(round(3 / dX)) # The number of channels before the inlet (for numerical stability)
+    neg_boundary_x = -n_up * dx
+
+    fig, ax = plot.subplots()
+
+    im = ax.imshow(
+        C,
+        cmap = 'viridis',
+        aspect = 'auto',
+        origin = 'lower',
+        extent = [0, 100 * b/2, 100 * neg_boundary_x, 100 * L]
+    )
+    cbar = fig.colorbar(im, ax = ax)
+    cbar.set_label("Concentration (kg / m^3)")
+
+    ax.set_title("Water vapour in parralel plate channel with linear gradient temperature plates. Coldest at inlet.")
+    plot.xlabel("Distance from channel center (cm)")
+    plot.ylabel("Distance along channel (cm)")
+    plot.tight_layout()
+    plot.show()
+
+    print("\n############################################################")
+    print("Determining the water flux for this setup")
+    print("############################################################")
+
+    #Multiply by 1 million to get mg m^-2 s^-1
+    #We choose 200K and 750 Pa just as a test (it will be dynamic along the channel in the future when gas temp changes along flow)
+    catch_rate_x = 1000000 * get_capture_rate(C, b, D = D_h2o_co2(200, 750), dy = 1.0 / ny, n_up = n_up, T_wall = T_wall)
+
+    fig2, ax2 = plot.subplots()
+
+    #Multiply by 100 to go to cm
+    ax2.plot(100 * x_space, catch_rate_x)
+
+    ax.set_title("Water vapour flux in the same setup's channel")
+    plot.xlabel("Distance x along channel (cm)")
+    plot.ylabel("Flux of water along the channel (mg m-^2 s^-1)")
+    plot.tight_layout()
+    plot.show()
+
+    print("\n#############################################################################")
+    print("Determining total capture at different flow speeds for same physical config")
+    print("#############################################################################")
+
+    u_bar_to_test = [0.05, 0.075, 0.1, 0.125, 0.15, 0.3, 0.6, 1.2, 2.4, 4.8, 10, 15, 20]
+    capture_rate = [
+        2 * W * dx * np.sum(1000000 * get_capture_rate(
+            solve(
+                Pe_b = u_bar * b / D_h2o_co2(200, 750),
+                L_over_b = 2 * L / b,
+                up_over_b = 3,
+                nx = 400,
+                ny = 80,
+                C_in = C_in,
+                wall_temperatures = T_wall
+            )['C'], 
+            b, D = D_h2o_co2(200, 750), dy = 1.0 / ny, n_up = n_up, T_wall = T_wall
+        )) for u_bar in u_bar_to_test
+
+    ]
+
+    fig3, ax3 = plot.subplots()
+
+    ax3.plot(u_bar_to_test, capture_rate, marker="o")
+    ax3.set_title("Total capture rate of H2O in the entire channel for different gas velocities")
+    plot.xlabel("Mean velocity of the gas (m / s)")
+    plot.ylabel("Capture rate (mg / s)")
+    plot.tight_layout()
+    plot.show()

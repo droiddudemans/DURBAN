@@ -1,0 +1,19 @@
+---Diffusivity check---
+-Matches to within 10.2% at standard atmospheric pressure at 273K.
+-Range of operational diffusivities lie in 0.00073 -> 0.00107 m^2/s
+
+---Trivial case result---
+-Concentration is uniform throughout the channel and equal to the inlet concentration.
+-Max error: 1.04 * 10^{-13}
+
+---Conservation & matching Graetz solution---
+-Max residual concentration: 9.11*10^{-3}
+-Eta_m = 0.3025
+-One-mode Graetz solution: Eta_m ~= 0.304
+-Agreement to ~0.5%
+
+---Convergence test---
+-Eta converges if the number of upstream channels are enough.
+-For lower Peclet numbers (lower stream speed OR shorter channels) the convergence slows down in number of upstream channels.
+	->For no upstream channels, lower Peclet numbers give unphysical Etas.
+-Typically convergence requires fewer upstream channels for high Peclet numbers.

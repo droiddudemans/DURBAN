@@ -74,7 +74,7 @@ def solve(
     C_in = 1.0,
     C_wall = None,
     upwind_weight=0.5,
-    wall_temperatures = None
+    wall_temperatures = None,
 ):
     """
     Solve for dimensional concentration C.

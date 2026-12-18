@@ -11,3 +11,8 @@ over time (which also means as T_p(x) evolves with time) and calculate the total
 mass of water a channel captures. We will have to address the fact that a plate should
 actually have twice as much heat contribution from gas, due to parallel plate stacking
 in the design, later.
+
+2026/12/18:
+-Reworked the night_march.py file to careful with fiew factors along the channel.
+-Preparations and work underway to link the solution of plate temperature to the total
+mass of water captured per second by every channel.
